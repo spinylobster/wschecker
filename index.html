@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket接続管理</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        h1 {
+            text-align: center;
+            color: #4a5568;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+
+        .server-input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #e2e8f0;
+            border-radius: 12px;
+            font-size: 16px;
+            transition: all 0.3s ease;
+            min-width: 300px;
+        }
+
+        .server-input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn-secondary {
+            background: linear-gradient(45deg, #f093fb, #f5576c);
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(245, 87, 108, 0.3);
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, #ffffff, #f8fafc);
+            border-radius: 16px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .stat-number {
+            font-size: 2.5em;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .stat-label {
+            color: #64748b;
+            font-size: 0.9em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .connections-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+
+        .connection-card {
+            background: linear-gradient(135deg, #ffffff, #f8fafc);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.05);
+            border-left: 4px solid;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .connection-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            opacity: 0.7;
+        }
+
+        .connection-card.green {
+            border-left-color: #10b981;
+        }
+        .connection-card.green::before {
+            background: linear-gradient(90deg, #10b981, #34d399);
+        }
+
+        .connection-card.yellow {
+            border-left-color: #f59e0b;
+        }
+        .connection-card.yellow::before {
+            background: linear-gradient(90deg, #f59e0b, #fbbf24);
+        }
+
+        .connection-card.red {
+            border-left-color: #ef4444;
+        }
+        .connection-card.red::before {
+            background: linear-gradient(90deg, #ef4444, #f87171);
+        }
+
+        .connection-header {
+            display: flex;
+            justify-content: between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .connection-id {
+            font-weight: bold;
+            font-size: 1.1em;
+            color: #374151;
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-left: auto;
+            animation: pulse 2s infinite;
+        }
+
+        .status-indicator.green { background-color: #10b981; }
+        .status-indicator.yellow { background-color: #f59e0b; }
+        .status-indicator.red { background-color: #ef4444; }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .connection-details {
+            font-size: 0.9em;
+            color: #6b7280;
+            line-height: 1.5;
+        }
+
+        .connection-actions {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn-small {
+            padding: 6px 12px;
+            font-size: 12px;
+            border-radius: 8px;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .heartbeat-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background-color: #10b981;
+            border-radius: 50%;
+            margin-right: 5px;
+            animation: heartbeat 1s ease-in-out infinite;
+        }
+
+        @keyframes heartbeat {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.3); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WebSocket接続管理</h1>
+        
+        <div class="controls">
+            <input type="text" id="serverUrl" class="server-input" placeholder="WebSocketサーバーURL (例: ws://localhost:8080)" value="ws://localhost:8080">
+            <button id="addConnection" class="btn btn-primary">接続追加</button>
+            <button id="disconnectAll" class="btn btn-secondary">全接続解除</button>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card">
+                <div class="stat-number" id="totalConnections">0</div>
+                <div class="stat-label">総接続数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="activeConnections" style="color: #10b981;">0</div>
+                <div class="stat-label">アクティブ</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="connectedConnections" style="color: #f59e0b;">0</div>
+                <div class="stat-label">接続済み</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="failedConnections" style="color: #ef4444;">0</div>
+                <div class="stat-label">失敗</div>
+            </div>
+        </div>
+
+        <div class="connections-grid" id="connectionsGrid">
+            <!-- 接続カードがここに動的に追加されます -->
+        </div>
+    </div>
+
+    <script>
+        class WebSocketManager {
+            constructor() {
+                this.connections = new Map();
+                this.connectionCounter = 0;
+                this.setupEventListeners();
+            }
+
+            setupEventListeners() {
+                document.getElementById('addConnection').addEventListener('click', () => {
+                    this.addConnection();
+                });
+
+                document.getElementById('disconnectAll').addEventListener('click', () => {
+                    this.disconnectAll();
+                });
+            }
+
+            addConnection() {
+                const serverUrl = document.getElementById('serverUrl').value.trim();
+                if (!serverUrl) {
+                    alert('サーバーURLを入力してください');
+                    return;
+                }
+
+                const connectionId = ++this.connectionCounter;
+                const connection = new WebSocketConnection(connectionId, serverUrl, this);
+                this.connections.set(connectionId, connection);
+                
+                connection.connect();
+                this.updateStats();
+                this.renderConnections();
+            }
+
+            removeConnection(connectionId) {
+                const connection = this.connections.get(connectionId);
+                if (connection) {
+                    connection.disconnect();
+                    this.connections.delete(connectionId);
+                    this.updateStats();
+                    this.renderConnections();
+                }
+            }
+
+            disconnectAll() {
+                this.connections.forEach(connection => {
+                    connection.disconnect();
+                });
+                this.connections.clear();
+                this.updateStats();
+                this.renderConnections();
+            }
+
+            updateStats() {
+                const total = this.connections.size;
+                let active = 0;
+                let connected = 0;
+                let failed = 0;
+
+                this.connections.forEach(connection => {
+                    switch (connection.status) {
+                        case 'active':
+                            active++;
+                            break;
+                        case 'connected':
+                            connected++;
+                            break;
+                        case 'failed':
+                            failed++;
+                            break;
+                    }
+                });
+
+                document.getElementById('totalConnections').textContent = total;
+                document.getElementById('activeConnections').textContent = active;
+                document.getElementById('connectedConnections').textContent = connected;
+                document.getElementById('failedConnections').textContent = failed;
+            }
+
+            renderConnections() {
+                const grid = document.getElementById('connectionsGrid');
+                grid.innerHTML = '';
+
+                this.connections.forEach(connection => {
+                    const card = this.createConnectionCard(connection);
+                    grid.appendChild(card);
+                });
+            }
+
+            createConnectionCard(connection) {
+                const card = document.createElement('div');
+                card.className = `connection-card ${connection.getStatusColor()}`;
+                card.innerHTML = `
+                    <div class="connection-header">
+                        <div class="connection-id">接続 #${connection.id}</div>
+                        <div class="status-indicator ${connection.getStatusColor()}"></div>
+                    </div>
+                    <div class="connection-details">
+                        <div>URL: ${connection.url}</div>
+                        <div>状態: ${connection.getStatusText()}</div>
+                        <div>作成時刻: ${connection.createdAt.toLocaleTimeString()}</div>
+                        <div>最終heartbeat: ${connection.lastHeartbeat ? connection.lastHeartbeat.toLocaleTimeString() : '未送信'}</div>
+                        ${connection.status === 'active' ? '<div><span class="heartbeat-indicator"></span>Heartbeat送信中</div>' : ''}
+                    </div>
+                    <div class="connection-actions">
+                        <button class="btn btn-secondary btn-small" onclick="wsManager.removeConnection(${connection.id})">
+                            切断
+                        </button>
+                        ${connection.status === 'failed' ? `<button class="btn btn-primary btn-small" onclick="wsManager.reconnect(${connection.id})">再接続</button>` : ''}
+                    </div>
+                `;
+                return card;
+            }
+
+            reconnect(connectionId) {
+                const connection = this.connections.get(connectionId);
+                if (connection) {
+                    connection.connect();
+                    this.updateStats();
+                    this.renderConnections();
+                }
+            }
+        }
+
+        class WebSocketConnection {
+            constructor(id, url, manager) {
+                this.id = id;
+                this.url = url;
+                this.manager = manager;
+                this.ws = null;
+                this.status = 'disconnected'; // disconnected, connecting, connected, active, failed
+                this.createdAt = new Date();
+                this.lastHeartbeat = null;
+                this.heartbeatInterval = null;
+            }
+
+            connect() {
+                this.status = 'connecting';
+                this.manager.updateStats();
+                this.manager.renderConnections();
+
+                try {
+                    this.ws = new WebSocket(this.url);
+                    
+                    this.ws.onopen = () => {
+                        this.status = 'connected';
+                        this.startHeartbeat();
+                        this.manager.updateStats();
+                        this.manager.renderConnections();
+                    };
+
+                    this.ws.onmessage = (event) => {
+                        if (event.data === 'pong') {
+                            this.lastHeartbeat = new Date();
+                            if (this.status !== 'active') {
+                                this.status = 'active';
+                                this.manager.updateStats();
+                                this.manager.renderConnections();
+                            }
+                        }
+                    };
+
+                    this.ws.onclose = () => {
+                        this.status = 'failed';
+                        this.stopHeartbeat();
+                        this.manager.updateStats();
+                        this.manager.renderConnections();
+                    };
+
+                    this.ws.onerror = () => {
+                        this.status = 'failed';
+                        this.stopHeartbeat();
+                        this.manager.updateStats();
+                        this.manager.renderConnections();
+                    };
+
+                } catch (error) {
+                    this.status = 'failed';
+                    this.manager.updateStats();
+                    this.manager.renderConnections();
+                }
+            }
+
+            startHeartbeat() {
+                this.heartbeatInterval = setInterval(() => {
+                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        this.ws.send('ping');
+                    }
+                }, 1000);
+            }
+
+            stopHeartbeat() {
+                if (this.heartbeatInterval) {
+                    clearInterval(this.heartbeatInterval);
+                    this.heartbeatInterval = null;
+                }
+            }
+
+            disconnect() {
+                this.stopHeartbeat();
+                if (this.ws) {
+                    this.ws.close();
+                    this.ws = null;
+                }
+                this.status = 'disconnected';
+            }
+
+            getStatusColor() {
+                switch (this.status) {
+                    case 'active':
+                        return 'green';
+                    case 'connected':
+                        return 'yellow';
+                    case 'failed':
+                    case 'disconnected':
+                        return 'red';
+                    default:
+                        return 'yellow';
+                }
+            }
+
+            getStatusText() {
+                switch (this.status) {
+                    case 'connecting':
+                        return '接続中...';
+                    case 'connected':
+                        return '接続済み（heartbeat待ち）';
+                    case 'active':
+                        return 'アクティブ（heartbeat送受信中）';
+                    case 'failed':
+                        return '接続失敗';
+                    case 'disconnected':
+                        return '切断済み';
+                    default:
+                        return '不明';
+                }
+            }
+        }
+
+        // グローバルインスタンス
+        const wsManager = new WebSocketManager();
+
+        // 定期的にUIを更新
+        setInterval(() => {
+            wsManager.renderConnections();
+        }, 1000);
+    </script>
+</body>
+</html>
